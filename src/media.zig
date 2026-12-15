@@ -1,0 +1,125 @@
+
+const std = @import("std");
+const json = std.json;
+const mem = std.mem;
+
+pub const Metadata = struct {
+    codec_name: []const u8 = "",
+    width: u32 = 0,
+    height: u32 = 0,
+
+    const Self = @This();
+    pub fn deinit(self: *const Self, allocator: mem.Allocator) void {
+        allocator.free(self.codec_name);
+    }
+};
+
+pub const ReadMetadataError = error {
+    FFProbeError,
+    FFProbeJsonError,
+} || std.process.RunError || json.ParseFromValueError || json.Error;
+
+pub fn readMetadata(gpa: mem.Allocator, io: std.Io, path: []const u8) !Metadata {
+    const result = try std.process.run(gpa, io, .{
+        .argv = &.{
+            "ffprobe",
+            "-v", "error",
+            "-select_streams", "v:0",
+            "-show_entries", "stream=width,height,codec_name",
+            "-of", "json",
+            path,
+        },
+    });
+    defer gpa.free(result.stdout);
+    defer gpa.free(result.stderr);
+
+    if (result.term.exited != 0)
+        return ReadMetadataError.FFProbeError;
+
+
+    const parsed = try json.parseFromSlice(json.Value, gpa, result.stdout, .{});
+    defer parsed.deinit();
+
+
+    const streams = parsed.value.object.get("streams") orelse
+        return ReadMetadataError.FFProbeJsonError;
+
+    if (streams.array.items.len == 0)
+        return ReadMetadataError.FFProbeJsonError;
+
+    const meta_value = streams.array.items[0];
+    const meta_parsed = try json.parseFromValue(Metadata, gpa, meta_value, .{});
+    defer meta_parsed.deinit();
+
+    var meta_owned = meta_parsed.value;
+    meta_owned.codec_name = try gpa.dupe(u8, meta_parsed.value.codec_name);
+
+    return meta_owned;
+}
+
+pub const RGB = extern struct {
+    r: u8,
+    g: u8,
+    b: u8,
+};
+
+pub const FrameBuffer = struct {
+    pixels: []RGB,
+
+    pub fn init(gpa: mem.Allocator, width: u32, height: u32) !FrameBuffer {
+        const pixels = try gpa.alloc(RGB, width * height);
+        return .{ .pixels = pixels };
+    }
+
+    pub fn deinit(self: *const @This(), gpa: mem.Allocator) void {
+        gpa.free(self.pixels);
+    }
+};
+
+pub const FrameReader = struct {
+    metadata: Metadata,
+    child: std.process.Child,
+    io: std.Io,
+
+
+    const Self = @This();
+
+    pub fn spawn(io: std.Io, metadata: Metadata, path: []const u8) !Self {
+        return .{
+            .metadata = metadata,
+            .child = try std.process.spawn(io, .{
+                .argv = &.{
+                    "ffmpeg",
+                    "-v", "error",
+                    "-i", path,
+                    "-frames:v", "1",
+                    "-f", "rawvideo",
+                    "-pix_fmt", "rgb24",
+                    "pipe:1",
+                },
+                .stdout = .pipe,
+                .stderr = .inherit,
+            }),
+            .io = io,
+        };
+    }
+
+    pub fn readFrame(self: *Self, gpa: mem.Allocator) !FrameBuffer {
+        const frame = try FrameBuffer.init(gpa, self.metadata.width, self.metadata.height);
+        const buffer = std.mem.sliceAsBytes(frame.pixels);
+
+        var pipe_buffer: [4096]u8 = undefined;
+        var reader = self.child.stdout.?.readerStreaming(
+            self.io,
+            &pipe_buffer,
+        );
+        const stream = &reader.interface;
+        try stream.readSliceAll(buffer);
+
+        return frame;
+    }
+
+    pub fn kill(self: *Self) void {
+        self.child.kill(self.io);
+    }
+};

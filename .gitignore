@@ -1,0 +1,35 @@
+# Zig build artifacts
+.zig-cache/
+zig-cache/
+zig-out/
+
+# Compiled binaries and libraries
+*.o
+*.a
+*.so
+*.dll
+*.dylib
+*.exe
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Temporary files
+*.tmp
+*.log
+
+# Environment files
+.env
+.env.*
+
+# Test files
+*.jpg
+*.png
