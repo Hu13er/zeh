@@ -63,6 +63,10 @@ pub fn readMetadata(gpa: mem.Allocator, io: std.Io, path: []const u8) !Metadata 
     return meta_owned;
 }
 
+pub const ReadFrameError = error{
+    TruncatedFrame,
+};
+
 pub const FrameBuffer = struct {
     pixels: []RGB,
 
@@ -91,11 +95,15 @@ pub const FrameReader = struct {
             .child = try std.process.spawn(io, .{
                 .argv = &.{
                     "ffmpeg",
-                    "-v", "error",
+                    "-hide_banner",
+                    "-loglevel", "error",
+                    "-re",
                     "-i", path,
-                    "-frames:v", "1",
-                    "-f", "rawvideo",
+                    "-map", "0:v:0",
+                    "-an",
+                    "-vf", "fps=20",
                     "-pix_fmt", "rgb24",
+                    "-f", "rawvideo",
                     "pipe:1",
                 },
                 .stdout = .pipe,
@@ -105,19 +113,21 @@ pub const FrameReader = struct {
         };
     }
 
-    pub fn readFrame(self: *Self, gpa: mem.Allocator) !FrameBuffer {
-        const frame = try FrameBuffer.init(gpa, self.metadata.width, self.metadata.height);
+    pub fn readFrame(self: *Self, frame: *FrameBuffer) !bool {
         const buffer = std.mem.sliceAsBytes(frame.pixels);
-
         var pipe_buffer: [4096]u8 = undefined;
         var reader = self.child.stdout.?.readerStreaming(
             self.io,
             &pipe_buffer,
         );
         const stream = &reader.interface;
-        try stream.readSliceAll(buffer);
-
-        return frame;
+        // try stream.readSliceAll(buffer);
+        const n = try stream.readSliceShort(buffer);
+        if (n == 0)
+            return false;
+        if (n < buffer.len)
+            return ReadFrameError.TruncatedFrame;
+        return true;
     }
 
     pub fn kill(self: *Self) void {
