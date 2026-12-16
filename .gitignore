@@ -31,7 +31,4 @@ Thumbs.db
 .env.*
 
 # Test files
-*.jpg
-*.png
-*.mp4
-*.mkv
+tmp/*
