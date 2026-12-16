@@ -116,14 +116,7 @@ Image / Video
    Terminal
 ```
 
-Video frames are read continuously through a pipe, without writing decoded frames to disk.
-
-## Built with
-
-- **Zig** — Main programming language.
-- **FFmpeg** — Media decoding and audio playback.
-- **FFprobe** — Media metadata extraction.
-
+Video frames are read continuously through a pipe.
 
 ---
 
