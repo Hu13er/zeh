@@ -81,19 +81,26 @@ pub const FrameBuffer = struct {
 
 };
 
-pub const FrameReader = struct {
+pub const FFmpeg = struct {
     metadata: Metadata,
     child: std.process.Child,
     io: std.Io,
 
-
     const Self = @This();
 
-    pub fn spawn(io: std.Io, metadata: Metadata, path: []const u8) !Self {
-        return .{
-            .metadata = metadata,
-            .child = try std.process.spawn(io, .{
-                .argv = &.{
+    pub const Options = struct {
+        fps: u8 = 20,
+        audio: bool = false,
+    };
+
+    pub fn spawn(io: std.Io, metadata: Metadata, path: []const u8, opts: Options) !Self {
+        var args_buffer: [32][]const u8 = undefined;
+        var args = std.ArrayList([]const u8).initBuffer(&args_buffer);
+
+        var fps_buffer: [32]u8 = undefined;
+        const fps = std.mem.print(&fps_buffer, "fps={d}", .{opts.fps}) catch unreachable;
+
+        args.appendSliceAssumeCapacity(&.{
                     "ffmpeg",
                     "-hide_banner",
                     "-loglevel", "error",
@@ -101,11 +108,22 @@ pub const FrameReader = struct {
                     "-i", path,
                     "-map", "0:v:0",
                     "-an",
-                    "-vf", "fps=20",
+                    "-vf", fps,
                     "-pix_fmt", "rgb24",
                     "-f", "rawvideo",
                     "pipe:1",
-                },
+        });
+        if (opts.audio) {
+            args.appendSliceAssumeCapacity(&.{
+                "-map", "0:a:0",
+                "-f", "alsa", "default",
+            });
+        }
+
+        return .{
+            .metadata = metadata,
+            .child = try std.process.spawn(io, .{
+                .argv = args.items,
                 .stdout = .pipe,
                 .stderr = .inherit,
             }),
