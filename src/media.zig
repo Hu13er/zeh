@@ -3,6 +3,8 @@ const std = @import("std");
 const json = std.json;
 const mem = std.mem;
 
+const RGB = @import("root.zig").RGB;
+
 pub const Metadata = struct {
     codec_name: []const u8 = "",
     width: u32 = 0,
@@ -12,12 +14,16 @@ pub const Metadata = struct {
     pub fn deinit(self: *const Self, allocator: mem.Allocator) void {
         allocator.free(self.codec_name);
     }
+
+    pub fn index(self: Self, x: u32, y: u32) usize {
+        return @intCast(x + self.width * y);
+    }
 };
 
 pub const ReadMetadataError = error {
     FFProbeError,
     FFProbeJsonError,
-} || std.process.RunError || json.ParseFromValueError || json.Error;
+};
 
 pub fn readMetadata(gpa: mem.Allocator, io: std.Io, path: []const u8) !Metadata {
     const result = try std.process.run(gpa, io, .{
@@ -57,23 +63,18 @@ pub fn readMetadata(gpa: mem.Allocator, io: std.Io, path: []const u8) !Metadata 
     return meta_owned;
 }
 
-pub const RGB = extern struct {
-    r: u8,
-    g: u8,
-    b: u8,
-};
-
 pub const FrameBuffer = struct {
     pixels: []RGB,
 
     pub fn init(gpa: mem.Allocator, width: u32, height: u32) !FrameBuffer {
-        const pixels = try gpa.alloc(RGB, width * height);
+        const pixels = try gpa.alloc(RGB, @intCast(width * height));
         return .{ .pixels = pixels };
     }
 
     pub fn deinit(self: *const @This(), gpa: mem.Allocator) void {
         gpa.free(self.pixels);
     }
+
 };
 
 pub const FrameReader = struct {

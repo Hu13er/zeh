@@ -29,7 +29,35 @@ pub fn main(init: std.process.Init) !void {
     var frame = try frame_reader.readFrame(gpa);
     defer frame.deinit(gpa);
 
-    std.log.debug("read {} pixels.\n", .{frame.pixels.len});
+    std.debug.print("read {} pixels.\n", .{frame.pixels.len});
+
+    const window = zeh.ascii.Window{
+        .row = 30 * 5,
+        .col = 60 * 5,
+    };
+    const renderer = zeh.ascii.AsciiRenderer{
+        .window = window,
+        .meta = meta,
+        .charset = " .'`^\",:;Il!i~+_-?][}{1)(|\\/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$",
+    };
+    const art = try renderer.render(gpa, frame);
+    defer art.deinit(gpa);
+
+    // print art
+    var stdout_buffer: [4096]u8 = undefined;
+    var stdout_writer = std.Io.File.stdout().writer(init.io, &stdout_buffer);
+    const stdout = &stdout_writer.interface;
+
+    for (art.pixels, 0..) |p, i| {
+        try stdout.print(
+            "\x1b[38;2;{d};{d};{d}m{c}",
+            .{ p.rgb.r, p.rgb.g, p.rgb.b, p.char },
+        );
+        if ((i + 1) % window.col == 0)
+            try stdout.writeAll("\x1b[0m\n");
+    }
+    try stdout.writeAll("\x1b[0m");
+    try stdout.flush();
 }
 
 fn usage() void {
